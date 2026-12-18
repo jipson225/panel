@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Panneau de provisionnement</title>
+  <style>
+    body { font-family: sans-serif; max-width: 600px; margin: 2rem auto; padding: 0 1rem; }
+    button { padding: .6rem 1rem; margin: .3rem; cursor: pointer; }
+    input, select { padding: .5rem; }
+    pre { background: #eee; color: #111; padding: 1rem; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Panneau de provisionnement</h1>
+
+  <h2>Base de données</h2>
+  <input id="name" placeholder="nom (ex: ma-base)">
+  <select id="engine">
+    <option value="postgres">PostgreSQL</option>
+    <option value="mysql">MySQL</option>
+    <option value="redis">Redis</option>
+  </select>
+  <button onclick="createDb()">Créer</button>
+  <button onclick="deleteDb()">Supprimer</button>
+
+  <h2>Serveur</h2>
+  <button onclick="showStatus()">Voir l'état</button>
+
+  <h2>Résultat</h2>
+  <pre id="result">En attente d'une action…</pre>
+
+  <script>
+    const result = document.getElementById("result");
+
+    async function call(url, method, body) {
+      result.textContent = "En cours…";
+      try {
+        const res = await fetch(url, {
+          method,
+          headers: { "Content-Type": "application/json" },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const data = await res.json();
+        // textContent (et non innerHTML) : empêche l'injection de code
+        let text = data.message
+          || (typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || data));
+        if (data.password) {
+          text += "\nMot de passe (à copier maintenant) : " + data.password;
+        }
+        result.textContent = text;
+      } catch (e) {
+        result.textContent = "Erreur : " + e;
+      }
+    }
+
+    function createDb() {
+      call("/api/db", "POST", {
+        name: document.getElementById("name").value,
+        engine: document.getElementById("engine").value,
+      });
+    }
+    function deleteDb() {
+      const name = document.getElementById("name").value;
+      if (confirm("Supprimer " + name + " ? Cette action est définitive.")) {
+        call("/api/db/" + encodeURIComponent(name), "DELETE");
+      }
+    }
+    function showStatus() { call("/api/status", "GET"); }
+  </script>
+</body>
+</html>
