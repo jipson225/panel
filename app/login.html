@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel · Connexion</title>
+<style>
+  :root { --bg:#0b0d17; --card:rgba(255,255,255,.06); --border:rgba(255,255,255,.12);
+    --text:#e8eaf6; --muted:#8b90b0; --grad:linear-gradient(135deg,#7c3aed,#06b6d4); --err:#ef4444; }
+  * { box-sizing: border-box; margin: 0; }
+  body { font-family: system-ui, "Segoe UI", sans-serif; color: var(--text); min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 1rem;
+    background: radial-gradient(circle at 15% 10%, #2a1458 0, transparent 40%),
+                radial-gradient(circle at 85% 90%, #053b4d 0, transparent 40%), var(--bg); }
+  .box { width: 100%; max-width: 380px; padding: 2.2rem; border-radius: 22px;
+    background: var(--card); border: 1px solid var(--border); backdrop-filter: blur(14px);
+    box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+  .logo { font-size: 1.8rem; font-weight: 800; text-align: center; margin-bottom: .3rem;
+    background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .sub { text-align: center; color: var(--muted); margin-bottom: 1.8rem; font-size: .9rem; }
+  label { display: block; font-size: .8rem; color: var(--muted); margin: 0 0 .35rem .2rem; }
+  input { width: 100%; padding: .8rem 1rem; margin-bottom: 1.1rem; border-radius: 12px;
+    background: rgba(0,0,0,.35); border: 1px solid var(--border); color: var(--text); font-size: 1rem; }
+  input:focus { outline: 2px solid #7c3aed; }
+  button { width: 100%; padding: .85rem; border: 0; border-radius: 12px; color: #fff;
+    font-weight: 700; font-size: 1rem; cursor: pointer; background: var(--grad); transition: .2s; }
+  button:hover { transform: translateY(-2px); box-shadow: 0 8px 24px rgba(124,58,237,.4); }
+  button:disabled { opacity: .6; cursor: wait; transform: none; }
+  #error { color: var(--err); font-size: .9rem; min-height: 1.3rem; margin-bottom: .8rem; text-align: center; }
+</style>
+</head>
+<body>
+  <form class="box" id="form">
+    <div class="logo">⚡ PANEL</div>
+    <p class="sub">Connecte-toi pour gérer ton infrastructure</p>
+    <label for="username">Identifiant</label>
+    <input id="username" autocomplete="username" autofocus required>
+    <label for="password">Mot de passe</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <div id="error"></div>
+    <button type="submit" id="go">Se connecter</button>
+  </form>
+<script>
+  document.getElementById("form").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const btn = document.getElementById("go"), err = document.getElementById("error");
+    btn.disabled = true; err.textContent = "";
+    try {
+      const res = await fetch("/api/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          username: document.getElementById("username").value.trim(),
+          password: document.getElementById("password").value,
+        }),
+      });
+      if (res.ok) { location.reload(); return; }
+      const data = await res.json();
+      err.textContent = typeof data.detail === "string" ? data.detail : "Connexion impossible.";
+    } catch (e) {
+      err.textContent = "Erreur réseau : " + e;
+    }
+    btn.disabled = false;
+  });
+</script>
+</body>
+</html>
