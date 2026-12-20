@@ -234,3 +234,11 @@ def get_audit(user: dict = Depends(current_user)):
 # --- Machines virtuelles ---
 from .vms import build_router
 app.include_router(build_router(current_user, client_ip))
+
+# --- Réseau HA ---
+from .ha import build_router as build_ha_router
+app.include_router(build_ha_router(current_user, client_ip))
+
+# --- Mots de passe des VM ---
+from .passwords import build_router as build_pw_router
+app.include_router(build_pw_router(current_user, client_ip))

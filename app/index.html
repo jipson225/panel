@@ -65,6 +65,9 @@
   .tag { padding: 2px 10px; border-radius: 99px; font-size: .75rem; }
   .tag.ok { background: rgba(34,197,94,.18); color: var(--ok); }
   .tag.bad { background: rgba(239,68,68,.18); color: var(--err); }
+  .ct .tag { display: inline-block; margin-bottom: .5rem; }
+  .tag.ha { background: rgba(124,58,237,.25); color: #c4b5fd; }
+  .tag.solo { background: rgba(6,182,212,.18); color: #67e8f9; }
   #toast { position: fixed; right: 1.5rem; bottom: 1.5rem; max-width: 380px; padding: 1rem 1.2rem;
     border-radius: 14px; background: #151a2e; border: 1px solid var(--border);
     white-space: pre-wrap; word-break: break-word; transform: translateY(150%); transition: .35s;
@@ -83,7 +86,7 @@
   <nav>
     <button class="active" data-tab="db">🗄️ Bases de données</button>
     <button data-tab="vm">🖥️ Machines virtuelles</button>
-    <button data-tab="ha">🌐 Réseau HA <span class="soon">bientôt</span></button>
+    <button data-tab="ha">🌐 Réseau HA</button>
     <button data-tab="audit">📜 Journal d'activité</button>
   </nav>
 </aside>
@@ -138,7 +141,25 @@
 
   <section id="ha" class="panel">
     <h1>Réseau haute disponibilité</h1>
-    <p class="sub">Disponible à la Phase 8 (HAProxy + Keepalived).</p>
+    <p class="sub">Deux machines, une IP virtuelle. Si l'une tombe, l'autre prend le relais.</p>
+    <div class="card">
+      <h2>Nouveau réseau HA</h2>
+      <div class="row">
+        <input id="ha-name" placeholder="nom (ex: web)">
+        <select id="ha-size">
+          <option value="small">Petites · 1 CPU · 1 Go</option>
+          <option value="medium">Moyennes · 2 CPU · 2 Go</option>
+        </select>
+        <button class="btn" id="btn-ha-create">Créer</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <h2 style="margin:0">Mon réseau HA</h2>
+        <button class="btn ghost" id="btn-ha-refresh">↻ Actualiser</button>
+      </div>
+      <div id="ha-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.8rem;margin-top:1rem"></div>
+    </div>
   </section>
 
   <section id="audit" class="panel">
@@ -166,7 +187,8 @@
     toast.textContent = text;
     toast.className = "show " + (ok ? "ok" : "err");
     clearTimeout(timer);
-    timer = setTimeout(() => toast.className = "", 9000);
+    timer = setTimeout(() => toast.className = "", 30000);
+    toast.onclick = () => { toast.className = ""; };
   }
 
   // Envoie une requête au serveur. silent = ne pas afficher de notification en cas de succès.
@@ -285,12 +307,15 @@
     for (const v of data.vms) {
       const div = el("div", undefined, "ct");
       div.appendChild(el("b", v.name));
+      div.appendChild(el("span", v.group ? "🌐 Réseau HA · " + v.group : "🖥️ Indépendante", "tag " + (v.group ? "ha" : "solo")));
+      if (v.group) div.appendChild(el("small", "Suppression et mot de passe : onglet Réseau HA"));
       div.appendChild(el("span", v.state, "st" + (v.state === "running" ? "" : " off")));
       const ipLine = el("small", "IP : ");
       ipLine.appendChild(el("code", v.ip));
       div.appendChild(ipLine);
       div.appendChild(el("small", "Taille : " + v.size));
       const act = (label, cls, fn, off) => {
+        if (v.group && (label === "Supprimer" || label.startsWith("Changer"))) return;
         const b = el("button", label, "btn " + cls);
         if (off) { b.disabled = true; b.style.opacity = ".35"; b.style.cursor = "not-allowed"; }
         b.style.marginRight = ".4rem"; b.style.padding = ".4rem .8rem"; b.style.fontSize = ".8rem";
@@ -298,6 +323,11 @@
       };
       act("Démarrer", "ghost", async () => { await call("/api/vm/" + encodeURIComponent(v.name) + "/start", "POST"); refreshVms(); }, v.state === "running");
       act("Arrêter", "ghost", async () => { await call("/api/vm/" + encodeURIComponent(v.name) + "/stop", "POST"); refreshVms(); }, v.state !== "running");
+      act("Changer mot de passe", "ghost", async () => {
+        const p = prompt("Nouveau mot de passe (8 à 64 caractères).\nLaisse vide pour en générer un :");
+        if (p === null) return;
+        await call("/api/pw/vm/" + encodeURIComponent(v.name), "POST", { password: p });
+      });
       act("Supprimer", "danger", async () => {
         if (!confirm("Supprimer " + v.name + " et son disque ? Action définitive.")) return;
         if (await call("/api/vm/" + encodeURIComponent(v.name), "DELETE")) refreshVms();
@@ -317,6 +347,65 @@
   };
   document.getElementById("btn-vm-refresh").onclick = refreshVms;
   document.querySelector('nav button[data-tab="vm"]').addEventListener("click", refreshVms);
+
+  async function refreshHa() {
+    const data = await call("/api/ha", "GET", null, true);
+    const box = document.getElementById("ha-list");
+    box.replaceChildren();
+    if (!data) return;
+    if (!data.groups.length) { box.appendChild(el("p", "Aucun réseau HA pour le moment.", "empty")); return; }
+    const mini = (parent, label, cls, fn, off) => {
+      const b = el("button", label, "btn " + cls);
+      b.style.marginRight = ".4rem"; b.style.padding = ".4rem .8rem"; b.style.fontSize = ".8rem";
+      if (off) { b.disabled = true; b.style.opacity = ".35"; b.style.cursor = "not-allowed"; }
+      b.onclick = fn; parent.appendChild(b);
+    };
+    for (const g of data.groups) {
+      const card = el("div", undefined, "ct");
+      card.appendChild(el("b", g.name));
+      const vip = el("small", "IP virtuelle : ");
+      vip.appendChild(el("code", g.vip));
+      card.appendChild(vip);
+      card.appendChild(el("span", g.vip_up ? "joignable" : "injoignable (démarrage en cours ?)", "st" + (g.vip_up ? "" : " off")));
+      g.nodes.forEach((n, idx) => {
+        const num = idx + 1;
+        const box2 = el("div");
+        box2.style.marginTop = ".7rem";
+        box2.appendChild(el("small", n.name + " · " + n.ip + " · " + n.state + (n.master ? " · ★ porte l'IP virtuelle" : "")));
+        const row = el("div"); row.style.marginTop = ".3rem";
+        const base = "/api/ha/" + encodeURIComponent(g.name) + "/" + num;
+        mini(row, "Simuler une panne", "danger", async () => { await call(base + "/fail", "POST"); refreshHa(); }, n.state !== "running");
+        mini(row, "Rallumer", "ghost", async () => { await call(base + "/start", "POST"); refreshHa(); }, n.state === "running");
+        box2.appendChild(row);
+        card.appendChild(box2);
+      });
+      const foot = el("div"); foot.style.marginTop = ".9rem";
+      mini(foot, "Tester la répartition", "ghost", () => call("/api/ha/" + encodeURIComponent(g.name) + "/test", "POST"));
+      mini(foot, "Changer mot de passe", "ghost", async () => {
+        const p = prompt("Nouveau mot de passe pour les 2 machines (8 à 64 caractères).\nLaisse vide pour en générer un :");
+        if (p === null) return;
+        await call("/api/pw/ha/" + encodeURIComponent(g.name), "POST", { password: p });
+      });
+      mini(foot, "Supprimer", "danger", async () => {
+        if (!confirm("Supprimer le réseau HA " + g.name + " et ses 2 machines ? Action définitive.")) return;
+        if (await call("/api/ha/" + encodeURIComponent(g.name), "DELETE")) refreshHa();
+      });
+      card.appendChild(foot);
+      box.appendChild(card);
+    }
+  }
+  document.getElementById("btn-ha-create").onclick = async () => {
+    const btn = document.getElementById("btn-ha-create");
+    btn.disabled = true;
+    const r = await call("/api/ha", "POST", {
+      name: document.getElementById("ha-name").value,
+      size: document.getElementById("ha-size").value,
+    });
+    btn.disabled = false;
+    if (r) refreshHa();
+  };
+  document.getElementById("btn-ha-refresh").onclick = refreshHa;
+  document.querySelector('nav button[data-tab="ha"]').addEventListener("click", refreshHa);
 
   loadMe();
   refresh();

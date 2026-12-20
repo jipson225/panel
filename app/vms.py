@@ -9,13 +9,14 @@ from pydantic import BaseModel, field_validator
 
 from . import audit
 from .ssh import run_remote
+from .pwutil import hash_pw
 
 ROOT = "/var/lib/libvirt/images/panel"
 BASE_IMG = f"{ROOT}/base-noble.img"
 V = "virsh -c qemu:///system"
 NAME = r"[a-z0-9][a-z0-9-]{0,19}"
 SIZES = {"small": (1, 1024, 10), "medium": (2, 2048, 20)}   # CPU, Mo de RAM, Go de disque
-MAX_VMS = 3
+MAX_VMS = 5
 
 
 class VmRequest(BaseModel):
@@ -92,7 +93,10 @@ def build_router(current_user, client_ip):
             f"hostname: {name}\n"
             "ssh_pwauth: true\n"
             "chpasswd:\n  expire: false\n  users:\n"
-            f"    - {{name: ubuntu, password: {pw}, type: text}}\n"
+            f"    - {{name: ubuntu, password: '{hash_pw(pw)}', type: hash}}\n"
+            "package_update: true\n"
+            "packages:\n  - qemu-guest-agent\n"
+            "runcmd:\n  - [systemctl, enable, --now, qemu-guest-agent]\n"
         )
         net_cfg = (
             "version: 2\nethernets:\n  nic0:\n"
@@ -163,6 +167,8 @@ def build_router(current_user, client_ip):
     @router.delete("/api/vm/{name}")
     def delete_vm(name: str, request: Request, user: dict = Depends(current_user)):
         u = user["name"]
+        if any(m["name"] == name and m.get("group") for m in list_meta(u)):
+            raise HTTPException(400, "Cette machine fait partie d'un réseau HA : supprime-la depuis l'onglet Réseau HA.")
         owned(u, name)
         dom, d = f"{u}-{name}", f"{ROOT}/{u}/{name}"
         try:
