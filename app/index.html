@@ -82,7 +82,7 @@
   <button class="btn ghost" id="btn-logout" style="width:100%;margin-bottom:1rem">⎋ Déconnexion</button>
   <nav>
     <button class="active" data-tab="db">🗄️ Bases de données</button>
-    <button data-tab="vm">🖥️ Machines virtuelles <span class="soon">bientôt</span></button>
+    <button data-tab="vm">🖥️ Machines virtuelles</button>
     <button data-tab="ha">🌐 Réseau HA <span class="soon">bientôt</span></button>
     <button data-tab="audit">📜 Journal d'activité</button>
   </nav>
@@ -115,7 +115,25 @@
 
   <section id="vm" class="panel">
     <h1>Machines virtuelles</h1>
-    <p class="sub">Disponible à la Phase 7 (KVM + libvirt).</p>
+    <p class="sub">De vraies machines Ubuntu, chacune avec une IP fixe dans ton réseau privé.</p>
+    <div class="card">
+      <h2>Nouvelle machine</h2>
+      <div class="row">
+        <input id="vm-name" placeholder="nom (ex: serveur1)">
+        <select id="vm-size">
+          <option value="small">Petite · 1 CPU · 1 Go · 10 Go</option>
+          <option value="medium">Moyenne · 2 CPU · 2 Go · 20 Go</option>
+        </select>
+        <button class="btn" id="btn-vm-create">Créer</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <h2 style="margin:0">Mes machines</h2>
+        <button class="btn ghost" id="btn-vm-refresh">↻ Actualiser</button>
+      </div>
+      <div id="vms" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:.8rem;margin-top:1rem"></div>
+    </div>
   </section>
 
   <section id="ha" class="panel">
@@ -257,6 +275,48 @@
     document.getElementById(btn.dataset.tab).classList.add("active");
     if (btn.dataset.tab === "audit") loadAudit();
   });
+
+  async function refreshVms() {
+    const data = await call("/api/vm", "GET", null, true);
+    const box = document.getElementById("vms");
+    box.replaceChildren();
+    if (!data) return;
+    if (!data.vms.length) { box.appendChild(el("p", "Aucune machine pour le moment.", "empty")); return; }
+    for (const v of data.vms) {
+      const div = el("div", undefined, "ct");
+      div.appendChild(el("b", v.name));
+      div.appendChild(el("span", v.state, "st" + (v.state === "running" ? "" : " off")));
+      const ipLine = el("small", "IP : ");
+      ipLine.appendChild(el("code", v.ip));
+      div.appendChild(ipLine);
+      div.appendChild(el("small", "Taille : " + v.size));
+      const act = (label, cls, fn, off) => {
+        const b = el("button", label, "btn " + cls);
+        if (off) { b.disabled = true; b.style.opacity = ".35"; b.style.cursor = "not-allowed"; }
+        b.style.marginRight = ".4rem"; b.style.padding = ".4rem .8rem"; b.style.fontSize = ".8rem";
+        b.onclick = fn; div.appendChild(b);
+      };
+      act("Démarrer", "ghost", async () => { await call("/api/vm/" + encodeURIComponent(v.name) + "/start", "POST"); refreshVms(); }, v.state === "running");
+      act("Arrêter", "ghost", async () => { await call("/api/vm/" + encodeURIComponent(v.name) + "/stop", "POST"); refreshVms(); }, v.state !== "running");
+      act("Supprimer", "danger", async () => {
+        if (!confirm("Supprimer " + v.name + " et son disque ? Action définitive.")) return;
+        if (await call("/api/vm/" + encodeURIComponent(v.name), "DELETE")) refreshVms();
+      });
+      box.appendChild(div);
+    }
+  }
+  document.getElementById("btn-vm-create").onclick = async () => {
+    const btn = document.getElementById("btn-vm-create");
+    btn.disabled = true;
+    const r = await call("/api/vm", "POST", {
+      name: document.getElementById("vm-name").value,
+      size: document.getElementById("vm-size").value,
+    });
+    btn.disabled = false;
+    if (r) refreshVms();
+  };
+  document.getElementById("btn-vm-refresh").onclick = refreshVms;
+  document.querySelector('nav button[data-tab="vm"]').addEventListener("click", refreshVms);
 
   loadMe();
   refresh();

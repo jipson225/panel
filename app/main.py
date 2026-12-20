@@ -229,3 +229,8 @@ def get_audit(user: dict = Depends(current_user)):
     # Un admin voit tout, un dev ne voit que ses propres actions
     who = None if user["role"] == "admin" else user["name"]
     return {"entries": audit.read(who)}
+
+
+# --- Machines virtuelles ---
+from .vms import build_router
+app.include_router(build_router(current_user, client_ip))
