@@ -242,3 +242,7 @@ app.include_router(build_ha_router(current_user, client_ip))
 # --- Mots de passe des VM ---
 from .passwords import build_router as build_pw_router
 app.include_router(build_pw_router(current_user, client_ip))
+
+# --- Applications ---
+from .apps import build_router as build_apps_router
+app.include_router(build_apps_router(current_user, client_ip))

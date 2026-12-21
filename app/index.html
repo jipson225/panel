@@ -87,6 +87,7 @@
     <button class="active" data-tab="db">🗄️ Bases de données</button>
     <button data-tab="vm">🖥️ Machines virtuelles</button>
     <button data-tab="ha">🌐 Réseau HA</button>
+    <button data-tab="apps">⚙️ Applications</button>
     <button data-tab="audit">📜 Journal d'activité</button>
   </nav>
 </aside>
@@ -159,6 +160,35 @@
         <button class="btn ghost" id="btn-ha-refresh">↻ Actualiser</button>
       </div>
       <div id="ha-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:.8rem;margin-top:1rem"></div>
+    </div>
+  </section>
+
+  <section id="apps" class="panel">
+    <h1>Applications</h1>
+    <p class="sub">Déploie une application Node.js ou Python depuis Git, puis maintiens-la : mises à jour, variables, logs, retour arrière.</p>
+    <div class="card">
+      <h2>Nouvelle application</h2>
+      <div class="row">
+        <input id="app-name" placeholder="nom (ex: monapp)">
+        <input id="app-repo" placeholder="https://github.com/utilisateur/depot">
+      </div>
+      <div class="row" style="margin-top:.7rem">
+        <input id="app-port" type="number" placeholder="port d'écoute de l'application (ex: 3000)">
+        <input id="app-start" placeholder="commande de démarrage (optionnel)" style="display:none">
+        <button class="btn" id="btn-app-create">Déployer</button>
+      </div>
+      <p class="sub" style="margin:.8rem 0 0;font-size:.8rem">L'application doit écouter sur 0.0.0.0 et sur le port indiqué (variable PORT). Données persistantes : dossier /data.</p>
+    </div>
+    <div class="card">
+      <div class="row" style="justify-content: space-between; align-items: center;">
+        <h2 style="margin:0">Mes applications</h2>
+        <button class="btn ghost" id="btn-app-refresh">↻ Actualiser</button>
+      </div>
+      <div id="apps-list" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:.8rem;margin-top:1rem"></div>
+    </div>
+    <div class="card" id="app-pane" style="display:none">
+      <h2 id="app-pane-title"></h2>
+      <pre id="app-pane-text" style="white-space:pre-wrap;word-break:break-word;max-height:320px;overflow:auto;background:rgba(0,0,0,.35);padding:1rem;border-radius:12px;font-size:.8rem"></pre>
     </div>
   </section>
 
@@ -406,6 +436,86 @@
   };
   document.getElementById("btn-ha-refresh").onclick = refreshHa;
   document.querySelector('nav button[data-tab="ha"]').addEventListener("click", refreshHa);
+
+  function appPane(title, text) {
+    document.getElementById("app-pane").style.display = "";
+    document.getElementById("app-pane-title").textContent = title;
+    document.getElementById("app-pane-text").textContent = text;
+  }
+  async function refreshApps() {
+    const data = await call("/api/app", "GET", null, true);
+    const box = document.getElementById("apps-list");
+    box.replaceChildren();
+    if (!data) return;
+    if (!data.apps.length) { box.appendChild(el("p", "Aucune application pour le moment.", "empty")); return; }
+    for (const x of data.apps) {
+      const base = "/api/app/" + encodeURIComponent(x.name);
+      const div = el("div", undefined, "ct");
+      div.appendChild(el("b", x.name));
+      div.appendChild(el("span", x.state, "st" + (x.state === "running" ? "" : " off")));
+      div.appendChild(el("small", "⚙️ " + x.kind + " · version " + x.commit));
+      const link = el("small", "Adresse : ");
+      const a = document.createElement("a");
+      const url = "http://" + data.host + ":" + Number(x.port);
+      a.href = url; a.textContent = url; a.target = "_blank"; a.rel = "noopener"; a.style.color = "#67e8f9";
+      link.appendChild(a);
+      div.appendChild(link);
+      div.appendChild(el("small", x.repo));
+      const row = el("div"); row.style.marginTop = ".6rem";
+      const mk = (label, cls, fn) => {
+        const b = el("button", label, "btn " + cls);
+        b.style.margin = ".15rem .3rem .15rem 0"; b.style.padding = ".4rem .8rem"; b.style.fontSize = ".8rem";
+        b.onclick = fn; row.appendChild(b);
+      };
+      mk("↻ Mettre à jour", "ghost", async () => {
+        notify("Mise à jour en cours… (1 à 3 minutes)");
+        await call(base + "/redeploy", "POST"); refreshApps();
+      });
+      mk("↶ Version précédente", "ghost", async () => {
+        if (!confirm("Revenir à la version précédente de " + x.name + " ?")) return;
+        await call(base + "/rollback", "POST"); refreshApps();
+      });
+      mk("Redémarrer", "ghost", async () => { await call(base + "/power/restart", "POST"); refreshApps(); });
+      mk(x.state === "running" ? "Arrêter" : "Démarrer", "ghost", async () => {
+        await call(base + "/power/" + (x.state === "running" ? "stop" : "start"), "POST"); refreshApps();
+      });
+      mk("📜 Logs", "ghost", async () => {
+        const r = await call(base + "/logs", "GET", null, true);
+        if (r) appPane("Logs de " + x.name, r.logs);
+      });
+      mk("🔧 Variables", "ghost", async () => {
+        const info = await call(base + "/env", "GET", null, true);
+        if (!info) return;
+        appPane("Variables de " + x.name, info.keys.length ? info.keys.join("\n") : "(aucune variable définie)");
+        const key = prompt("Nom de la variable à ajouter ou modifier (ex: DATABASE_URL).\nAnnuler = consulter seulement la liste.");
+        if (!key) return;
+        const value = prompt("Valeur de " + key + "\n(laisse vide pour SUPPRIMER cette variable) :");
+        if (value === null) return;
+        await call(base + "/env", "POST", { key: key.trim(), value }); refreshApps();
+      });
+      mk("Supprimer", "danger", async () => {
+        if (!confirm("Supprimer " + x.name + " ET ses données (/data) ? Action définitive.")) return;
+        if (await call(base, "DELETE")) refreshApps();
+      });
+      div.appendChild(row);
+      box.appendChild(div);
+    }
+  }
+  document.getElementById("btn-app-create").onclick = async () => {
+    const btn = document.getElementById("btn-app-create");
+    btn.disabled = true;
+    notify("Déploiement en cours… (1 à 3 minutes)");
+    const r = await call("/api/app", "POST", {
+      name: document.getElementById("app-name").value,
+      repo: document.getElementById("app-repo").value,
+      port: parseInt(document.getElementById("app-port").value || "3000", 10),
+      start: document.getElementById("app-start").value,
+    });
+    btn.disabled = false;
+    if (r) refreshApps();
+  };
+  document.getElementById("btn-app-refresh").onclick = refreshApps;
+  document.querySelector('nav button[data-tab="apps"]').addEventListener("click", refreshApps);
 
   loadMe();
   refresh();
