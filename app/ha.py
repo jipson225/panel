@@ -35,7 +35,7 @@ def list_groups(u: str) -> list:
 
 
 def node_script(name, ip, peer, vip, vrid, prio, backends) -> str:
-    """Script exécuté UNE fois par la VM au premier démarrage : configure nginx, haproxy, keepalived."""
+    """Script exécuté UNE fois par la VM au premier démarrage : nginx, haproxy, keepalived."""
     servers = "\n".join(f"    server n{i + 1} {b}:8080 check" for i, b in enumerate(backends))
     return f"""#!/bin/bash
 set -e
@@ -66,9 +66,20 @@ backend nodes
     option httpchk GET /
 {servers}
 EOT
+cat > /usr/local/bin/chk_haproxy.sh <<'EOT'
+#!/bin/sh
+systemctl is-active --quiet haproxy
+EOT
+chown root:root /usr/local/bin/chk_haproxy.sh
+chmod 755 /usr/local/bin/chk_haproxy.sh
+id keepalived_script >/dev/null 2>&1 || useradd -r -s /usr/sbin/nologin keepalived_script
 cat > /etc/keepalived/keepalived.conf <<'EOT'
+global_defs {{
+    enable_script_security
+    script_user keepalived_script
+}}
 vrrp_script chk_haproxy {{
-    script "/usr/bin/pidof haproxy"
+    script "/usr/local/bin/chk_haproxy.sh"
     interval 2
     fall 2
     rise 2
@@ -92,6 +103,7 @@ vrrp_instance VI_1 {{
 }}
 EOT
 haproxy -c -f /etc/haproxy/haproxy.cfg
+keepalived -t
 systemctl enable nginx haproxy keepalived
 systemctl restart nginx
 systemctl restart haproxy
