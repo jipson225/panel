@@ -1,3 +1,4 @@
+import os
 import re
 import secrets
 import shlex
@@ -19,7 +20,7 @@ DUMMY_HASH = bcrypt.hashpw(b"dummy", bcrypt.gensalt()).decode()
 
 SESSION_COOKIE = "panel_session"
 SESSION_DURATION = 8 * 3600     # une session dure 8 heures
-COOKIE_SECURE = False           # METTRE True une fois derrière HTTPS (Phase 6)
+COOKIE_SECURE = os.environ.get("SGCI_SECURE_COOKIE", "0") == "1"
 MAX_FAILURES = 5                # essais ratés autorisés...
 FAILURE_WINDOW = 300            # ...pendant 5 minutes
 

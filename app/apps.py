@@ -17,7 +17,7 @@ REPO = r"https://(github\.com|gitlab\.com|bitbucket\.org)/[A-Za-z0-9_.-]+/[A-Za-
 def server_host() -> str:
     with open("config.yaml") as f:
         h = yaml.safe_load(f)["server"]["host"]
-    return "localhost" if h in ("127.0.0.1", "::1") else h
+    return yaml.safe_load(open("config.yaml"))["server"].get("public_host", "localhost") if h in ("127.0.0.1", "::1") else h
 from .ssh import run_remote
 
 BASE = "$HOME/panel-apps"          # dossier des applications sur le serveur cible

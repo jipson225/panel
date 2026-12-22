@@ -1,0 +1,5 @@
+fastapi
+uvicorn
+fabric
+pyyaml
+bcrypt
